@@ -1,0 +1,289 @@
+import { api, APIError } from "encore.dev/api";
+import { getAuthData } from "~encore/auth";
+import { maintenanceDB } from "./db";
+
+export type MaintenanceCategory = "plumbing" | "electrical" | "hvac" | "appliance" | "structural" | "other";
+export type MaintenanceUrgency = "low" | "medium" | "high" | "emergency";
+export type MaintenanceStatus = "pending" | "assigned" | "in_progress" | "completed" | "cancelled";
+
+export interface CreateMaintenanceRequest {
+  title: string;
+  description: string;
+  category: MaintenanceCategory;
+  urgency: MaintenanceUrgency;
+  images?: string[];
+}
+
+export interface MaintenanceRequest {
+  id: number;
+  userId: string;
+  title: string;
+  description: string;
+  category: MaintenanceCategory;
+  urgency: MaintenanceUrgency;
+  status: MaintenanceStatus;
+  assignedTo?: string;
+  apartmentNumber?: string;
+  block?: string;
+  floor?: number;
+  images: string[];
+  createdAt: Date;
+  updatedAt: Date;
+  completedAt?: Date;
+}
+
+export interface ListMaintenanceRequestsResponse {
+  requests: MaintenanceRequest[];
+}
+
+export interface UpdateMaintenanceRequest {
+  status?: MaintenanceStatus;
+  assignedTo?: string;
+}
+
+export interface MaintenanceUpdate {
+  id: number;
+  requestId: number;
+  userId: string;
+  message: string;
+  createdAt: Date;
+}
+
+export interface AddMaintenanceUpdateRequest {
+  requestId: number;
+  message: string;
+}
+
+export interface GetMaintenanceUpdatesResponse {
+  updates: MaintenanceUpdate[];
+}
+
+// Creates a new maintenance request.
+export const createRequest = api<CreateMaintenanceRequest, MaintenanceRequest>(
+  { auth: true, expose: true, method: "POST", path: "/maintenance/requests" },
+  async (req) => {
+    const auth = getAuthData()!;
+    
+    // Get user's apartment info
+    const user = await maintenanceDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
+      SELECT apartment_number as "apartmentNumber", block, floor 
+      FROM users 
+      WHERE id = ${auth.userID}
+    `;
+    
+    const result = await maintenanceDB.queryRow<{id: number}>`
+      INSERT INTO maintenance_requests (
+        user_id, title, description, category, urgency, 
+        apartment_number, block, floor, images
+      )
+      VALUES (
+        ${auth.userID}, ${req.title}, ${req.description}, ${req.category}, ${req.urgency},
+        ${user?.apartmentNumber}, ${user?.block}, ${user?.floor}, ${req.images || []}
+      )
+      RETURNING id
+    `;
+    
+    const request = await maintenanceDB.queryRow<MaintenanceRequest>`
+      SELECT id, user_id as "userId", title, description, category, urgency, status,
+             assigned_to as "assignedTo", apartment_number as "apartmentNumber", 
+             block, floor, images, created_at as "createdAt", 
+             updated_at as "updatedAt", completed_at as "completedAt"
+      FROM maintenance_requests 
+      WHERE id = ${result!.id}
+    `;
+    
+    return request!;
+  }
+);
+
+// Lists maintenance requests based on user role.
+export const listRequests = api<void, ListMaintenanceRequestsResponse>(
+  { auth: true, expose: true, method: "GET", path: "/maintenance/requests" },
+  async () => {
+    const auth = getAuthData()!;
+    
+    let query: string;
+    let params: any[];
+    
+    if (auth.role === "resident") {
+      // Residents can only see their own requests
+      query = `
+        SELECT id, user_id as "userId", title, description, category, urgency, status,
+               assigned_to as "assignedTo", apartment_number as "apartmentNumber", 
+               block, floor, images, created_at as "createdAt", 
+               updated_at as "updatedAt", completed_at as "completedAt"
+        FROM maintenance_requests 
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+      `;
+      params = [auth.userID];
+    } else if (auth.role === "staff") {
+      // Staff can see requests assigned to them
+      query = `
+        SELECT id, user_id as "userId", title, description, category, urgency, status,
+               assigned_to as "assignedTo", apartment_number as "apartmentNumber", 
+               block, floor, images, created_at as "createdAt", 
+               updated_at as "updatedAt", completed_at as "completedAt"
+        FROM maintenance_requests 
+        WHERE assigned_to = $1 OR status = 'pending'
+        ORDER BY urgency DESC, created_at DESC
+      `;
+      params = [auth.userID];
+    } else {
+      // Admins can see all requests
+      query = `
+        SELECT id, user_id as "userId", title, description, category, urgency, status,
+               assigned_to as "assignedTo", apartment_number as "apartmentNumber", 
+               block, floor, images, created_at as "createdAt", 
+               updated_at as "updatedAt", completed_at as "completedAt"
+        FROM maintenance_requests 
+        ORDER BY urgency DESC, created_at DESC
+      `;
+      params = [];
+    }
+    
+    const requests = await maintenanceDB.rawQueryAll<MaintenanceRequest>(query, ...params);
+    
+    return { requests };
+  }
+);
+
+// Updates a maintenance request (admin/staff only).
+export const updateRequest = api<UpdateMaintenanceRequest & {id: number}, MaintenanceRequest>(
+  { auth: true, expose: true, method: "PUT", path: "/maintenance/requests/:id" },
+  async (req) => {
+    const auth = getAuthData()!;
+    
+    if (auth.role === "resident") {
+      throw APIError.permissionDenied("Only admin and staff can update requests");
+    }
+    
+    const updates: string[] = [];
+    const values: any[] = [];
+    
+    if (req.status !== undefined) {
+      updates.push(`status = $${values.length + 1}`);
+      values.push(req.status);
+      
+      if (req.status === "completed") {
+        updates.push(`completed_at = $${values.length + 1}`);
+        values.push(new Date());
+      }
+    }
+    
+    if (req.assignedTo !== undefined) {
+      updates.push(`assigned_to = $${values.length + 1}`);
+      values.push(req.assignedTo);
+      
+      if (req.assignedTo && !req.status) {
+        updates.push(`status = $${values.length + 1}`);
+        values.push("assigned");
+      }
+    }
+    
+    updates.push(`updated_at = $${values.length + 1}`);
+    values.push(new Date());
+    
+    values.push(req.id);
+    
+    const query = `
+      UPDATE maintenance_requests 
+      SET ${updates.join(', ')}
+      WHERE id = $${values.length}
+    `;
+    
+    await maintenanceDB.rawExec(query, ...values);
+    
+    const request = await maintenanceDB.queryRow<MaintenanceRequest>`
+      SELECT id, user_id as "userId", title, description, category, urgency, status,
+             assigned_to as "assignedTo", apartment_number as "apartmentNumber", 
+             block, floor, images, created_at as "createdAt", 
+             updated_at as "updatedAt", completed_at as "completedAt"
+      FROM maintenance_requests 
+      WHERE id = ${req.id}
+    `;
+    
+    if (!request) {
+      throw APIError.notFound("Maintenance request not found");
+    }
+    
+    return request;
+  }
+);
+
+// Adds an update to a maintenance request.
+export const addUpdate = api<AddMaintenanceUpdateRequest, MaintenanceUpdate>(
+  { auth: true, expose: true, method: "POST", path: "/maintenance/updates" },
+  async (req) => {
+    const auth = getAuthData()!;
+    
+    // Verify user has access to this request
+    const request = await maintenanceDB.queryRow<{userId: string, assignedTo?: string}>`
+      SELECT user_id as "userId", assigned_to as "assignedTo"
+      FROM maintenance_requests 
+      WHERE id = ${req.requestId}
+    `;
+    
+    if (!request) {
+      throw APIError.notFound("Maintenance request not found");
+    }
+    
+    if (auth.role === "resident" && request.userId !== auth.userID) {
+      throw APIError.permissionDenied("Access denied");
+    }
+    
+    if (auth.role === "staff" && request.assignedTo !== auth.userID) {
+      throw APIError.permissionDenied("Access denied");
+    }
+    
+    const result = await maintenanceDB.queryRow<{id: number}>`
+      INSERT INTO maintenance_updates (request_id, user_id, message)
+      VALUES (${req.requestId}, ${auth.userID}, ${req.message})
+      RETURNING id
+    `;
+    
+    const update = await maintenanceDB.queryRow<MaintenanceUpdate>`
+      SELECT id, request_id as "requestId", user_id as "userId", message, created_at as "createdAt"
+      FROM maintenance_updates 
+      WHERE id = ${result!.id}
+    `;
+    
+    return update!;
+  }
+);
+
+// Gets updates for a maintenance request.
+export const getUpdates = api<{requestId: number}, GetMaintenanceUpdatesResponse>(
+  { auth: true, expose: true, method: "GET", path: "/maintenance/requests/:requestId/updates" },
+  async (req) => {
+    const auth = getAuthData()!;
+    
+    // Verify user has access to this request
+    const request = await maintenanceDB.queryRow<{userId: string, assignedTo?: string}>`
+      SELECT user_id as "userId", assigned_to as "assignedTo"
+      FROM maintenance_requests 
+      WHERE id = ${req.requestId}
+    `;
+    
+    if (!request) {
+      throw APIError.notFound("Maintenance request not found");
+    }
+    
+    if (auth.role === "resident" && request.userId !== auth.userID) {
+      throw APIError.permissionDenied("Access denied");
+    }
+    
+    if (auth.role === "staff" && request.assignedTo !== auth.userID && auth.role !== "admin") {
+      throw APIError.permissionDenied("Access denied");
+    }
+    
+    const updates = await maintenanceDB.queryAll<MaintenanceUpdate>`
+      SELECT id, request_id as "requestId", user_id as "userId", message, created_at as "createdAt"
+      FROM maintenance_updates 
+      WHERE request_id = ${req.requestId}
+      ORDER BY created_at ASC
+    `;
+    
+    return { updates };
+  }
+);

@@ -1,0 +1,1 @@
+{"id": "apartment-management-app-ntf2", "lang": "typescript"}
