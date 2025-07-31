@@ -1,6 +1,7 @@
 import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { amenitiesDB } from "./db";
+import { authDB } from "../auth/db";
 
 export type AmenityType = "clubhouse" | "gym" | "pool" | "hall" | "court" | "garden" | "other";
 export type BookingStatus = "confirmed" | "cancelled" | "completed";
@@ -223,7 +224,7 @@ export const createBooking = api<CreateBookingRequest, AmenityBooking>(
     const totalAmount = (durationMinutes / 60) * amenity.hourlyRate;
     
     // Get user's apartment info
-    const user = await amenitiesDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
+    const user = await authDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
       SELECT apartment_number as "apartmentNumber", block, floor 
       FROM users 
       WHERE id = ${auth.userID}

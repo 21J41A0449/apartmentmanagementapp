@@ -1,6 +1,7 @@
 import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { complaintsDB } from "./db";
+import { authDB } from "../auth/db";
 
 export type ComplaintCategory = "maintenance" | "noise" | "parking" | "security" | "cleanliness" | "amenities" | "management" | "other";
 export type ComplaintPriority = "low" | "medium" | "high";
@@ -57,7 +58,7 @@ export const createComplaint = api<CreateComplaintRequest, Complaint>(
       userId = auth.userID;
       
       // Get user's apartment info
-      const user = await complaintsDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
+      const user = await authDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
         SELECT apartment_number as "apartmentNumber", block, floor 
         FROM users 
         WHERE id = ${auth.userID}

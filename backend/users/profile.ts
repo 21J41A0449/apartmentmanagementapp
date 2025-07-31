@@ -1,6 +1,6 @@
 import { api } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
-import { usersDB } from "./db";
+import { authDB } from "../auth/db";
 
 export interface UserProfile {
   id: string;
@@ -30,7 +30,7 @@ export const getProfile = api<void, UserProfile>(
   async () => {
     const auth = getAuthData()!;
     
-    const user = await usersDB.queryRow<UserProfile>`
+    const user = await authDB.queryRow<UserProfile>`
       SELECT id, email, name, phone, role, apartment_number as "apartmentNumber", 
              block, floor, image_url as "imageUrl", created_at as "createdAt", 
              updated_at as "updatedAt"
@@ -39,8 +39,8 @@ export const getProfile = api<void, UserProfile>(
     `;
     
     if (!user) {
-      // Create user if doesn't exist
-      await usersDB.exec`
+      // Create user if doesn't exist (fallback)
+      await authDB.exec`
         INSERT INTO users (id, email, name, role, image_url, created_at, updated_at)
         VALUES (${auth.userID}, ${auth.email}, ${auth.email?.split('@')[0] || 'User'}, ${auth.role}, ${auth.imageUrl}, NOW(), NOW())
       `;
@@ -101,9 +101,9 @@ export const updateProfile = api<UpdateProfileRequest, UserProfile>(
       WHERE id = $${values.length}
     `;
     
-    await usersDB.rawExec(query, ...values);
+    await authDB.rawExec(query, ...values);
     
-    const updatedUser = await usersDB.queryRow<UserProfile>`
+    const updatedUser = await authDB.queryRow<UserProfile>`
       SELECT id, email, name, phone, role, apartment_number as "apartmentNumber", 
              block, floor, image_url as "imageUrl", created_at as "createdAt", 
              updated_at as "updatedAt"

@@ -1,5 +1,5 @@
 import { SQLDatabase } from 'encore.dev/storage/sqldb';
 
-export const usersDB = new SQLDatabase("users", {
+export const authDB = new SQLDatabase("auth", {
   migrations: "./migrations",
 });

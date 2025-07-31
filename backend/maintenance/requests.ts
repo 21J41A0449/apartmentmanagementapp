@@ -1,6 +1,7 @@
 import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { maintenanceDB } from "./db";
+import { authDB } from "../auth/db";
 
 export type MaintenanceCategory = "plumbing" | "electrical" | "hvac" | "appliance" | "structural" | "other";
 export type MaintenanceUrgency = "low" | "medium" | "high" | "emergency";
@@ -65,7 +66,7 @@ export const createRequest = api<CreateMaintenanceRequest, MaintenanceRequest>(
     const auth = getAuthData()!;
     
     // Get user's apartment info
-    const user = await maintenanceDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
+    const user = await authDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
       SELECT apartment_number as "apartmentNumber", block, floor 
       FROM users 
       WHERE id = ${auth.userID}

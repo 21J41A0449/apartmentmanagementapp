@@ -1,6 +1,7 @@
 import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { announcementsDB } from "./db";
+import { authDB } from "../auth/db";
 
 export type AnnouncementType = "general" | "maintenance" | "emergency" | "event" | "notice";
 export type AnnouncementPriority = "low" | "normal" | "high" | "urgent";
@@ -93,7 +94,7 @@ export const listAnnouncements = api<void, ListAnnouncementsResponse>(
     const auth = getAuthData()!;
     
     // Get user's apartment info for filtering
-    const user = await announcementsDB.queryRow<{block?: string, floor?: number}>`
+    const user = await authDB.queryRow<{block?: string, floor?: number}>`
       SELECT block, floor FROM users WHERE id = ${auth.userID}
     `;
     

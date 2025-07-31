@@ -1,6 +1,7 @@
 import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { paymentsDB } from "./db";
+import { authDB } from "../auth/db";
 
 export type PaymentType = "rent" | "maintenance" | "utility" | "parking" | "other";
 export type PaymentStatus = "pending" | "paid" | "overdue" | "cancelled";
@@ -71,7 +72,7 @@ export const createDue = api<CreatePaymentDueRequest, PaymentDue>(
     }
     
     // Get user's apartment info
-    const user = await paymentsDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
+    const user = await authDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
       SELECT apartment_number as "apartmentNumber", block, floor 
       FROM users 
       WHERE id = ${req.userId}
