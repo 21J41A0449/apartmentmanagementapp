@@ -3,6 +3,7 @@ import { getAuthData } from "~encore/auth";
 import { maintenanceDB } from "./db";
 import { authDB } from "../auth/db";
 import { validateForm, commonRules, createValidationError } from "../utils/validation";
+import { sendMaintenanceNotification } from "../notifications/push";
 
 export type MaintenanceCategory = "plumbing" | "electrical" | "hvac" | "appliance" | "structural" | "other";
 export type MaintenanceUrgency = "low" | "medium" | "high" | "emergency";
@@ -134,6 +135,18 @@ export const createRequest = api<CreateMaintenanceRequest, MaintenanceRequest>(
       WHERE id = ${result!.id}
     `;
     
+    // Send notification to user confirming request creation
+    try {
+      await sendMaintenanceNotification(
+        auth.userID,
+        "Maintenance Request Created",
+        `Your ${req.category} request "${req.title}" has been submitted and is being reviewed.`,
+        { requestId: result!.id, category: req.category, urgency: req.urgency }
+      );
+    } catch (error) {
+      console.error('Failed to send maintenance notification:', error);
+    }
+    
     return request!;
   }
 );
@@ -200,6 +213,17 @@ export const updateRequest = api<UpdateMaintenanceRequest & {id: number}, Mainte
       throw APIError.permissionDenied("Only admin and staff can update requests");
     }
     
+    // Get the current request to check for changes
+    const currentRequest = await maintenanceDB.queryRow<{userId: string, status: string, assignedTo?: string}>`
+      SELECT user_id as "userId", status, assigned_to as "assignedTo"
+      FROM maintenance_requests 
+      WHERE id = ${req.id}
+    `;
+    
+    if (!currentRequest) {
+      throw APIError.notFound("Maintenance request not found");
+    }
+    
     const updates: string[] = [];
     const values: any[] = [];
     
@@ -249,6 +273,49 @@ export const updateRequest = api<UpdateMaintenanceRequest & {id: number}, Mainte
       throw APIError.notFound("Maintenance request not found");
     }
     
+    // Send notification to user about status change
+    try {
+      let notificationTitle = "Maintenance Request Updated";
+      let notificationBody = "";
+      
+      if (req.status && req.status !== currentRequest.status) {
+        switch (req.status) {
+          case "assigned":
+            notificationTitle = "Maintenance Request Assigned";
+            notificationBody = `Your maintenance request "${request.title}" has been assigned to a technician.`;
+            break;
+          case "in_progress":
+            notificationTitle = "Maintenance Work Started";
+            notificationBody = `Work has started on your maintenance request "${request.title}".`;
+            break;
+          case "completed":
+            notificationTitle = "Maintenance Request Completed";
+            notificationBody = `Your maintenance request "${request.title}" has been completed.`;
+            break;
+          case "cancelled":
+            notificationTitle = "Maintenance Request Cancelled";
+            notificationBody = `Your maintenance request "${request.title}" has been cancelled.`;
+            break;
+        }
+        
+        if (notificationBody) {
+          await sendMaintenanceNotification(
+            currentRequest.userId,
+            notificationTitle,
+            notificationBody,
+            { 
+              requestId: req.id, 
+              status: req.status,
+              category: request.category,
+              urgency: request.urgency
+            }
+          );
+        }
+      }
+    } catch (error) {
+      console.error('Failed to send maintenance notification:', error);
+    }
+    
     return request;
   }
 );
@@ -260,8 +327,8 @@ export const addUpdate = api<AddMaintenanceUpdateRequest, MaintenanceUpdate>(
     const auth = getAuthData()!;
     
     // Verify user has access to this request
-    const request = await maintenanceDB.queryRow<{userId: string, assignedTo?: string}>`
-      SELECT user_id as "userId", assigned_to as "assignedTo"
+    const request = await maintenanceDB.queryRow<{userId: string, assignedTo?: string, title: string}>`
+      SELECT user_id as "userId", assigned_to as "assignedTo", title
       FROM maintenance_requests 
       WHERE id = ${req.requestId}
     `;
@@ -289,6 +356,24 @@ export const addUpdate = api<AddMaintenanceUpdateRequest, MaintenanceUpdate>(
       FROM maintenance_updates 
       WHERE id = ${result!.id}
     `;
+    
+    // Send notification to the request owner if the update is from staff
+    try {
+      if (auth.role !== "resident" && request.userId !== auth.userID) {
+        await sendMaintenanceNotification(
+          request.userId,
+          "Maintenance Update",
+          `New update on your maintenance request "${request.title}": ${req.message}`,
+          { 
+            requestId: req.requestId,
+            updateId: result!.id,
+            message: req.message
+          }
+        );
+      }
+    } catch (error) {
+      console.error('Failed to send maintenance notification:', error);
+    }
     
     return update!;
   }

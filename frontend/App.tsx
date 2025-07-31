@@ -16,6 +16,7 @@ import AmenitiesBooking from './pages/AmenitiesBooking';
 import EmergencyContacts from './pages/EmergencyContacts';
 import Profile from './pages/Profile';
 import Billing from './pages/Billing';
+import Notifications from './pages/Notifications';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -53,6 +54,7 @@ function AppInner() {
               <Route path="/emergency" element={<EmergencyContacts />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/billing" element={<Billing />} />
+              <Route path="/notifications" element={<Notifications />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Layout>

@@ -2,6 +2,7 @@ import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { paymentsDB } from "./db";
 import { authDB } from "../auth/db";
+import { sendPaymentNotification } from "../notifications/push";
 
 export type PaymentType = "rent" | "maintenance" | "utility" | "parking" | "other";
 export type PaymentStatus = "pending" | "paid" | "overdue" | "cancelled";
@@ -98,6 +99,23 @@ export const createDue = api<CreatePaymentDueRequest, PaymentDue>(
       WHERE id = ${result!.id}
     `;
     
+    // Send notification to user about new payment due
+    try {
+      await sendPaymentNotification(
+        req.userId,
+        "New Payment Due",
+        `You have a new ${req.type} payment due: ${req.title} - ₹${req.amount}. Due date: ${req.dueDate.toLocaleDateString()}`,
+        { 
+          dueId: result!.id,
+          type: req.type,
+          amount: req.amount,
+          dueDate: req.dueDate.toISOString()
+        }
+      );
+    } catch (error) {
+      console.error('Failed to send payment notification:', error);
+    }
+    
     return due!;
   }
 );
@@ -152,8 +170,8 @@ export const createPayment = api<CreatePaymentRequest, Payment>(
     const auth = getAuthData()!;
     
     // Verify the due exists and belongs to the user (if resident)
-    const due = await paymentsDB.queryRow<{userId: string, amount: number, status: string}>`
-      SELECT user_id as "userId", amount, status 
+    const due = await paymentsDB.queryRow<{userId: string, amount: number, status: string, title: string}>`
+      SELECT user_id as "userId", amount, status, title
       FROM payment_dues 
       WHERE id = ${req.dueId}
     `;
@@ -199,6 +217,24 @@ export const createPayment = api<CreatePaymentRequest, Payment>(
       FROM payments 
       WHERE id = ${result!.id}
     `;
+    
+    // Send payment confirmation notification
+    try {
+      await sendPaymentNotification(
+        due.userId,
+        "Payment Confirmed",
+        `Your payment of ₹${req.amount} for "${due.title}" has been processed successfully.`,
+        { 
+          paymentId: result!.id,
+          dueId: req.dueId,
+          amount: req.amount,
+          paymentMethod: req.paymentMethod,
+          transactionId: req.transactionId
+        }
+      );
+    } catch (error) {
+      console.error('Failed to send payment notification:', error);
+    }
     
     return payment!;
   }

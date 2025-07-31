@@ -2,6 +2,7 @@ import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { visitorsDB } from "./db";
 import { authDB } from "../auth/db";
+import { sendVisitorNotification } from "../notifications/push";
 
 export interface CreateVisitorApprovalRequest {
   visitorName: string;
@@ -108,6 +109,23 @@ export const createApproval = api<CreateVisitorApprovalRequest, VisitorApproval>
       WHERE id = ${result!.id}
     `;
     
+    // Send notification to user confirming visitor approval
+    try {
+      await sendVisitorNotification(
+        auth.userID,
+        "Visitor Pre-approved",
+        `${req.visitorName} has been pre-approved for ${req.expectedDate.toLocaleDateString()}. Purpose: ${req.purpose}`,
+        { 
+          approvalId: result!.id,
+          visitorName: req.visitorName,
+          visitorPhone: req.visitorPhone,
+          expectedDate: req.expectedDate.toISOString()
+        }
+      );
+    } catch (error) {
+      console.error('Failed to send visitor notification:', error);
+    }
+    
     return approval!;
   }
 );
@@ -142,8 +160,10 @@ export const cancelApproval = api<{id: number}, VisitorApproval>(
   async (req) => {
     const auth = getAuthData()!;
     
-    const approval = await visitorsDB.queryRow<{userId: string}>`
-      SELECT user_id as "userId" FROM visitor_approvals WHERE id = ${req.id}
+    const approval = await visitorsDB.queryRow<{userId: string, visitorName: string}>`
+      SELECT user_id as "userId", visitor_name as "visitorName" 
+      FROM visitor_approvals 
+      WHERE id = ${req.id}
     `;
     
     if (!approval) {
@@ -168,6 +188,22 @@ export const cancelApproval = api<{id: number}, VisitorApproval>(
       FROM visitor_approvals 
       WHERE id = ${req.id}
     `;
+    
+    // Send notification about cancellation
+    try {
+      await sendVisitorNotification(
+        approval.userId,
+        "Visitor Approval Cancelled",
+        `The visitor approval for ${approval.visitorName} has been cancelled.`,
+        { 
+          approvalId: req.id,
+          visitorName: approval.visitorName,
+          action: 'cancelled'
+        }
+      );
+    } catch (error) {
+      console.error('Failed to send visitor notification:', error);
+    }
     
     return updatedApproval!;
   }
@@ -203,6 +239,31 @@ export const createLog = api<CreateVisitorLogRequest, VisitorLog>(
       FROM visitor_logs 
       WHERE id = ${result!.id}
     `;
+    
+    // If this is linked to an approval, notify the resident
+    if (req.approvalId) {
+      try {
+        const approval = await visitorsDB.queryRow<{userId: string}>`
+          SELECT user_id as "userId" FROM visitor_approvals WHERE id = ${req.approvalId}
+        `;
+        
+        if (approval) {
+          await sendVisitorNotification(
+            approval.userId,
+            "Visitor Arrived",
+            `${req.visitorName} has arrived and been logged in by security.`,
+            { 
+              logId: result!.id,
+              approvalId: req.approvalId,
+              visitorName: req.visitorName,
+              action: 'arrived'
+            }
+          );
+        }
+      } catch (error) {
+        console.error('Failed to send visitor notification:', error);
+      }
+    }
     
     return log!;
   }
@@ -256,6 +317,31 @@ export const updateLog = api<UpdateVisitorLogRequest, VisitorLog>(
     
     if (!log) {
       throw APIError.notFound("Visitor log not found");
+    }
+    
+    // If exit time was added and this is linked to an approval, notify the resident
+    if (req.exitTime && log.approvalId) {
+      try {
+        const approval = await visitorsDB.queryRow<{userId: string}>`
+          SELECT user_id as "userId" FROM visitor_approvals WHERE id = ${log.approvalId}
+        `;
+        
+        if (approval) {
+          await sendVisitorNotification(
+            approval.userId,
+            "Visitor Departed",
+            `${log.visitorName} has departed and been logged out by security.`,
+            { 
+              logId: req.id,
+              approvalId: log.approvalId,
+              visitorName: log.visitorName,
+              action: 'departed'
+            }
+          );
+        }
+      } catch (error) {
+        console.error('Failed to send visitor notification:', error);
+      }
     }
     
     return log;

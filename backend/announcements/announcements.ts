@@ -2,6 +2,7 @@ import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { announcementsDB } from "./db";
 import { authDB } from "../auth/db";
+import { sendAnnouncementNotification } from "../notifications/push";
 
 export type AnnouncementType = "general" | "maintenance" | "emergency" | "event" | "notice";
 export type AnnouncementPriority = "low" | "normal" | "high" | "urgent";
@@ -83,9 +84,70 @@ export const createAnnouncement = api<CreateAnnouncementRequest, Announcement>(
       WHERE id = ${result!.id}
     `;
     
+    // Send notifications to target users
+    try {
+      const targetUserIds = await getTargetUserIds(announcement!);
+      if (targetUserIds.length > 0) {
+        await sendAnnouncementNotification(
+          targetUserIds,
+          req.title,
+          req.content,
+          { 
+            announcementId: result!.id,
+            type: req.type,
+            priority: req.priority || "normal"
+          }
+        );
+      }
+    } catch (error) {
+      console.error('Failed to send announcement notifications:', error);
+    }
+    
     return announcement!;
   }
 );
+
+// Helper function to get target user IDs based on announcement criteria
+async function getTargetUserIds(announcement: Announcement): Promise<string[]> {
+  let query: string;
+  let params: any[];
+  
+  if (announcement.targetAudience === 'all') {
+    query = `SELECT id FROM users`;
+    params = [];
+  } else if (announcement.targetAudience === 'residents') {
+    query = `SELECT id FROM users WHERE role = 'resident'`;
+    params = [];
+  } else if (announcement.targetAudience === 'staff') {
+    query = `SELECT id FROM users WHERE role IN ('staff', 'admin')`;
+    params = [];
+  } else if (announcement.targetAudience === 'specific') {
+    const conditions: string[] = [];
+    params = [];
+    
+    if (announcement.targetBlocks.length > 0) {
+      conditions.push(`block = ANY($${params.length + 1})`);
+      params.push(announcement.targetBlocks);
+    }
+    
+    if (announcement.targetFloors.length > 0) {
+      conditions.push(`floor = ANY($${params.length + 1})`);
+      params.push(announcement.targetFloors);
+    }
+    
+    if (conditions.length === 0) {
+      // If no specific criteria, target all residents
+      query = `SELECT id FROM users WHERE role = 'resident'`;
+    } else {
+      query = `SELECT id FROM users WHERE ${conditions.join(' OR ')}`;
+    }
+  } else {
+    return [];
+  }
+  
+  const users = await authDB.rawQueryAll<{id: string}>(query, ...params);
+  return users.map(u => u.id);
+}
 
 // Lists announcements visible to the current user.
 export const listAnnouncements = api<void, ListAnnouncementsResponse>(
