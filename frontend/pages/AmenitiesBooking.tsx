@@ -5,13 +5,31 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { useBackend } from '../hooks/useBackend';
+import { validateForm, commonRules, getErrorMessage } from '../utils/validation';
+import { InputField, TextareaField } from '../components/FormField';
+import ErrorBoundary from '../components/ErrorBoundary';
 import type { CreateBookingRequest } from '~backend/amenities/amenities';
+
+const bookingValidationRules = {
+  amenityId: commonRules.positiveInteger,
+  bookingDate: commonRules.futureDate,
+  startTime: { ...commonRules.time, required: true },
+  endTime: { ...commonRules.time, required: true },
+  purpose: { maxLength: 500 },
+  guestCount: {
+    required: true,
+    min: 1,
+    max: 100,
+    custom: (value: number) => {
+      if (!Number.isInteger(value) || value < 1) {
+        return 'Guest count must be at least 1';
+      }
+      return null;
+    }
+  }
+};
 
 export default function AmenitiesBooking() {
   const [isBookingOpen, setIsBookingOpen] = useState(false);
@@ -24,19 +42,22 @@ export default function AmenitiesBooking() {
     purpose: '',
     guestCount: 1,
   });
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
   const backend = useBackend();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: amenities, isLoading: amenitiesLoading } = useQuery({
+  const { data: amenities, isLoading: amenitiesLoading, error: amenitiesError } = useQuery({
     queryKey: ['amenities'],
     queryFn: () => backend.amenities.listAmenities(),
+    retry: 2,
   });
 
-  const { data: bookings, isLoading: bookingsLoading } = useQuery({
+  const { data: bookings, isLoading: bookingsLoading, error: bookingsError } = useQuery({
     queryKey: ['amenity-bookings'],
     queryFn: () => backend.amenities.listBookings(),
+    retry: 2,
   });
 
   const bookingMutation = useMutation({
@@ -45,6 +66,7 @@ export default function AmenitiesBooking() {
       queryClient.invalidateQueries({ queryKey: ['amenity-bookings'] });
       setIsBookingOpen(false);
       setSelectedAmenity(null);
+      setValidationErrors({});
       toast({
         title: 'Success',
         description: 'Amenity booked successfully',
@@ -53,8 +75,8 @@ export default function AmenitiesBooking() {
     onError: (error) => {
       console.error('Error booking amenity:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to book amenity',
+        title: 'Booking Failed',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     },
@@ -72,8 +94,8 @@ export default function AmenitiesBooking() {
     onError: (error) => {
       console.error('Error cancelling booking:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to cancel booking',
+        title: 'Cancellation Failed',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     },
@@ -89,12 +111,46 @@ export default function AmenitiesBooking() {
       purpose: '',
       guestCount: 1,
     });
+    setValidationErrors({});
     setIsBookingOpen(true);
+  };
+
+  const validateBookingData = () => {
+    const errors = validateForm(bookingData, bookingValidationRules);
+    
+    // Additional validation for time range
+    if (bookingData.startTime && bookingData.endTime) {
+      const startTime = new Date(`1970-01-01T${bookingData.startTime}:00`);
+      const endTime = new Date(`1970-01-01T${bookingData.endTime}:00`);
+      
+      if (startTime >= endTime) {
+        errors.endTime = 'End time must be after start time';
+      }
+    }
+
+    // Validate guest count against amenity capacity
+    if (selectedAmenity?.capacity && bookingData.guestCount > selectedAmenity.capacity) {
+      errors.guestCount = `Guest count cannot exceed amenity capacity (${selectedAmenity.capacity})`;
+    }
+
+    return errors;
   };
 
   const handleSubmitBooking = (e: React.FormEvent) => {
     e.preventDefault();
-    bookingMutation.mutate(bookingData);
+    
+    const errors = validateBookingData();
+    setValidationErrors(errors);
+    
+    if (Object.keys(errors).length === 0) {
+      bookingMutation.mutate(bookingData);
+    } else {
+      toast({
+        title: 'Validation Error',
+        description: 'Please correct the errors in the form',
+        variant: 'destructive',
+      });
+    }
   };
 
   const getStatusColor = (status: string) => {
@@ -130,7 +186,29 @@ export default function AmenitiesBooking() {
   };
 
   if (amenitiesLoading || bookingsLoading) {
-    return <div className="flex justify-center py-8">Loading...</div>;
+    return (
+      <div className="flex justify-center items-center py-8">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading amenities...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (amenitiesError || bookingsError) {
+    return (
+      <Card className="max-w-md mx-auto mt-8">
+        <CardContent className="p-6 text-center">
+          <p className="text-red-600 mb-4">
+            {getErrorMessage(amenitiesError || bookingsError)}
+          </p>
+          <Button onClick={() => window.location.reload()}>
+            Try Again
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   const upcomingBookings = bookings?.bookings.filter(b => 
@@ -138,202 +216,208 @@ export default function AmenitiesBooking() {
   ) || [];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Amenities Booking</h1>
-        <p className="text-gray-600">Book common spaces and amenities for your events</p>
-      </div>
+    <ErrorBoundary>
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Amenities Booking</h1>
+          <p className="text-gray-600">Book common spaces and amenities for your events</p>
+        </div>
 
-      {/* Available Amenities */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Available Amenities</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {amenities?.amenities.map((amenity) => (
-              <Card key={amenity.id} className="border">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <h3 className="font-semibold text-gray-900">{amenity.name}</h3>
-                    <Badge className={getTypeColor(amenity.type)}>
-                      {amenity.type}
-                    </Badge>
-                  </div>
-                  {amenity.description && (
-                    <p className="text-gray-600 text-sm mb-3">{amenity.description}</p>
-                  )}
-                  <div className="space-y-1 text-sm text-gray-500 mb-3">
-                    {amenity.capacity && (
-                      <div className="flex items-center gap-1">
-                        <Users className="h-4 w-4" />
-                        <span>Capacity: {amenity.capacity}</span>
-                      </div>
+        {/* Available Amenities */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Available Amenities</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {amenities?.amenities.map((amenity) => (
+                <Card key={amenity.id} className="border">
+                  <CardContent className="p-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <h3 className="font-semibold text-gray-900">{amenity.name}</h3>
+                      <Badge className={getTypeColor(amenity.type)}>
+                        {amenity.type}
+                      </Badge>
+                    </div>
+                    {amenity.description && (
+                      <p className="text-gray-600 text-sm mb-3">{amenity.description}</p>
                     )}
-                    {amenity.hourlyRate > 0 && (
+                    <div className="space-y-1 text-sm text-gray-500 mb-3">
+                      {amenity.capacity && (
+                        <div className="flex items-center gap-1">
+                          <Users className="h-4 w-4" />
+                          <span>Capacity: {amenity.capacity}</span>
+                        </div>
+                      )}
+                      {amenity.hourlyRate > 0 && (
+                        <div className="flex items-center gap-1">
+                          <span>₹{amenity.hourlyRate}/hour</span>
+                        </div>
+                      )}
+                      {amenity.operatingHoursStart && amenity.operatingHoursEnd && (
+                        <div className="flex items-center gap-1">
+                          <Clock className="h-4 w-4" />
+                          <span>{amenity.operatingHoursStart} - {amenity.operatingHoursEnd}</span>
+                        </div>
+                      )}
+                    </div>
+                    <Button 
+                      size="sm" 
+                      className="w-full"
+                      onClick={() => handleBookAmenity(amenity)}
+                    >
+                      Book Now
+                    </Button>
+                  </CardContent>
+                </Card>
+              )) || (
+                <p className="text-gray-500 text-center py-4 col-span-full">No amenities available</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* My Bookings */}
+        <Card>
+          <CardHeader>
+            <CardTitle>My Bookings</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {bookings?.bookings.map((booking) => (
+                <div key={booking.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-2">
+                      <h3 className="font-semibold text-gray-900">Amenity #{booking.amenityId}</h3>
+                      <Badge className={getStatusColor(booking.status)}>
+                        {booking.status}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-4 text-sm text-gray-500">
                       <div className="flex items-center gap-1">
-                        <span>₹{amenity.hourlyRate}/hour</span>
+                        <Calendar className="h-4 w-4" />
+                        <span>{new Date(booking.bookingDate).toLocaleDateString()}</span>
                       </div>
-                    )}
-                    {amenity.operatingHoursStart && amenity.operatingHoursEnd && (
                       <div className="flex items-center gap-1">
                         <Clock className="h-4 w-4" />
-                        <span>{amenity.operatingHoursStart} - {amenity.operatingHoursEnd}</span>
+                        <span>{booking.startTime} - {booking.endTime}</span>
                       </div>
-                    )}
-                  </div>
-                  <Button 
-                    size="sm" 
-                    className="w-full"
-                    onClick={() => handleBookAmenity(amenity)}
-                  >
-                    Book Now
-                  </Button>
-                </CardContent>
-              </Card>
-            )) || (
-              <p className="text-gray-500 text-center py-4 col-span-full">No amenities available</p>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* My Bookings */}
-      <Card>
-        <CardHeader>
-          <CardTitle>My Bookings</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {bookings?.bookings.map((booking) => (
-              <div key={booking.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-2">
-                    <h3 className="font-semibold text-gray-900">Amenity #{booking.amenityId}</h3>
-                    <Badge className={getStatusColor(booking.status)}>
-                      {booking.status}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center gap-4 text-sm text-gray-500">
-                    <div className="flex items-center gap-1">
-                      <Calendar className="h-4 w-4" />
-                      <span>{new Date(booking.bookingDate).toLocaleDateString()}</span>
+                      {booking.guestCount > 1 && (
+                        <div className="flex items-center gap-1">
+                          <Users className="h-4 w-4" />
+                          <span>{booking.guestCount} guests</span>
+                        </div>
+                      )}
+                      {booking.totalAmount > 0 && (
+                        <span className="font-medium">₹{booking.totalAmount}</span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Clock className="h-4 w-4" />
-                      <span>{booking.startTime} - {booking.endTime}</span>
-                    </div>
-                    {booking.guestCount > 1 && (
-                      <div className="flex items-center gap-1">
-                        <Users className="h-4 w-4" />
-                        <span>{booking.guestCount} guests</span>
-                      </div>
-                    )}
-                    {booking.totalAmount > 0 && (
-                      <span className="font-medium">₹{booking.totalAmount}</span>
+                    {booking.purpose && (
+                      <p className="text-sm text-gray-600 mt-1">{booking.purpose}</p>
                     )}
                   </div>
-                  {booking.purpose && (
-                    <p className="text-sm text-gray-600 mt-1">{booking.purpose}</p>
+                  {booking.status === 'confirmed' && new Date(booking.bookingDate) > new Date() && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => cancelMutation.mutate(booking.id)}
+                      disabled={cancelMutation.isPending}
+                    >
+                      {cancelMutation.isPending ? 'Cancelling...' : 'Cancel'}
+                    </Button>
                   )}
                 </div>
-                {booking.status === 'confirmed' && new Date(booking.bookingDate) > new Date() && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => cancelMutation.mutate(booking.id)}
-                    disabled={cancelMutation.isPending}
-                  >
-                    Cancel
-                  </Button>
-                )}
-              </div>
-            )) || (
-              <p className="text-gray-500 text-center py-4">No bookings found</p>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+              )) || (
+                <p className="text-gray-500 text-center py-4">No bookings found</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
 
-      {/* Booking Dialog */}
-      <Dialog open={isBookingOpen} onOpenChange={setIsBookingOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Book Amenity</DialogTitle>
-          </DialogHeader>
-          {selectedAmenity && (
-            <form onSubmit={handleSubmitBooking} className="space-y-4">
-              <div>
-                <Label>Amenity</Label>
-                <p className="text-gray-900">{selectedAmenity.name}</p>
-              </div>
-              <div>
-                <Label>Date</Label>
-                <Input
+        {/* Booking Dialog */}
+        <Dialog open={isBookingOpen} onOpenChange={setIsBookingOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Book Amenity</DialogTitle>
+            </DialogHeader>
+            {selectedAmenity && (
+              <form onSubmit={handleSubmitBooking} className="space-y-4">
+                <div>
+                  <label className="text-sm font-medium text-gray-700">Amenity</label>
+                  <p className="text-gray-900">{selectedAmenity.name}</p>
+                  {selectedAmenity.capacity && (
+                    <p className="text-sm text-gray-500">Maximum capacity: {selectedAmenity.capacity} guests</p>
+                  )}
+                </div>
+                
+                <InputField
+                  label="Date"
                   type="date"
                   value={bookingData.bookingDate.toISOString().split('T')[0]}
-                  onChange={(e) => setBookingData({ ...bookingData, bookingDate: new Date(e.target.value) })}
+                  onChange={(value) => setBookingData({ ...bookingData, bookingDate: new Date(value as string) })}
+                  error={validationErrors.bookingDate}
                   required
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Start Time</Label>
-                  <Input
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <InputField
+                    label="Start Time"
                     type="time"
                     value={bookingData.startTime}
-                    onChange={(e) => setBookingData({ ...bookingData, startTime: e.target.value })}
+                    onChange={(value) => setBookingData({ ...bookingData, startTime: value as string })}
+                    error={validationErrors.startTime}
                     required
                   />
-                </div>
-                <div>
-                  <Label>End Time</Label>
-                  <Input
+                  <InputField
+                    label="End Time"
                     type="time"
                     value={bookingData.endTime}
-                    onChange={(e) => setBookingData({ ...bookingData, endTime: e.target.value })}
+                    onChange={(value) => setBookingData({ ...bookingData, endTime: value as string })}
+                    error={validationErrors.endTime}
                     required
                   />
                 </div>
-              </div>
-              <div>
-                <Label>Purpose</Label>
-                <Textarea
-                  value={bookingData.purpose}
-                  onChange={(e) => setBookingData({ ...bookingData, purpose: e.target.value })}
+                
+                <TextareaField
+                  label="Purpose"
+                  value={bookingData.purpose || ''}
+                  onChange={(value) => setBookingData({ ...bookingData, purpose: value })}
                   placeholder="Purpose of booking (optional)"
+                  error={validationErrors.purpose}
                 />
-              </div>
-              <div>
-                <Label>Guest Count</Label>
-                <Input
+                
+                <InputField
+                  label="Guest Count"
                   type="number"
-                  min="1"
-                  max={selectedAmenity.capacity || 100}
                   value={bookingData.guestCount}
-                  onChange={(e) => setBookingData({ ...bookingData, guestCount: parseInt(e.target.value) })}
+                  onChange={(value) => setBookingData({ ...bookingData, guestCount: value as number })}
+                  min={1}
+                  max={selectedAmenity.capacity || 100}
+                  error={validationErrors.guestCount}
                   required
                 />
-              </div>
-              {selectedAmenity.hourlyRate > 0 && (
-                <div className="p-3 bg-blue-50 rounded-lg">
-                  <p className="text-sm text-blue-800">
-                    Rate: ₹{selectedAmenity.hourlyRate}/hour
-                  </p>
+                
+                {selectedAmenity.hourlyRate > 0 && (
+                  <div className="p-3 bg-blue-50 rounded-lg">
+                    <p className="text-sm text-blue-800">
+                      Rate: ₹{selectedAmenity.hourlyRate}/hour
+                    </p>
+                  </div>
+                )}
+                
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setIsBookingOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={bookingMutation.isPending}>
+                    {bookingMutation.isPending ? 'Booking...' : 'Book Amenity'}
+                  </Button>
                 </div>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setIsBookingOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={bookingMutation.isPending}>
-                  {bookingMutation.isPending ? 'Booking...' : 'Book Amenity'}
-                </Button>
-              </div>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
+              </form>
+            )}
+          </DialogContent>
+        </Dialog>
+      </div>
+    </ErrorBoundary>
   );
 }

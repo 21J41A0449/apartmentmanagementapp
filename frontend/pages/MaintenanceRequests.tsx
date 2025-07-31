@@ -5,13 +5,53 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { useBackend } from '../hooks/useBackend';
+import { validateForm, commonRules, getErrorMessage } from '../utils/validation';
+import { InputField, TextareaField, SelectField } from '../components/FormField';
+import ErrorBoundary from '../components/ErrorBoundary';
 import type { MaintenanceRequest, CreateMaintenanceRequest, MaintenanceCategory, MaintenanceUrgency } from '~backend/maintenance/requests';
+
+const maintenanceValidationRules = {
+  title: { ...commonRules.title, maxLength: 100 },
+  description: { ...commonRules.description, maxLength: 1000 },
+  category: {
+    required: true,
+    custom: (value: string) => {
+      const validCategories = ['plumbing', 'electrical', 'hvac', 'appliance', 'structural', 'other'];
+      if (!validCategories.includes(value)) {
+        return 'Please select a valid category';
+      }
+      return null;
+    }
+  },
+  urgency: {
+    required: true,
+    custom: (value: string) => {
+      const validUrgencies = ['low', 'medium', 'high', 'emergency'];
+      if (!validUrgencies.includes(value)) {
+        return 'Please select a valid urgency level';
+      }
+      return null;
+    }
+  }
+};
+
+const categoryOptions = [
+  { value: 'plumbing', label: 'Plumbing' },
+  { value: 'electrical', label: 'Electrical' },
+  { value: 'hvac', label: 'HVAC' },
+  { value: 'appliance', label: 'Appliance' },
+  { value: 'structural', label: 'Structural' },
+  { value: 'other', label: 'Other' },
+];
+
+const urgencyOptions = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'emergency', label: 'Emergency' },
+];
 
 export default function MaintenanceRequests() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -22,14 +62,16 @@ export default function MaintenanceRequests() {
     category: 'other',
     urgency: 'medium',
   });
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
   const backend = useBackend();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: requests, isLoading } = useQuery({
+  const { data: requests, isLoading, error } = useQuery({
     queryKey: ['maintenance-requests'],
     queryFn: () => backend.maintenance.listRequests(),
+    retry: 2,
   });
 
   const createMutation = useMutation({
@@ -43,6 +85,7 @@ export default function MaintenanceRequests() {
         category: 'other',
         urgency: 'medium',
       });
+      setValidationErrors({});
       toast({
         title: 'Success',
         description: 'Maintenance request created successfully',
@@ -51,16 +94,32 @@ export default function MaintenanceRequests() {
     onError: (error) => {
       console.error('Error creating maintenance request:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to create maintenance request',
+        title: 'Request Failed',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     },
   });
 
+  const validateFormData = () => {
+    return validateForm(formData, maintenanceValidationRules);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate(formData);
+    
+    const errors = validateFormData();
+    setValidationErrors(errors);
+    
+    if (Object.keys(errors).length === 0) {
+      createMutation.mutate(formData);
+    } else {
+      toast({
+        title: 'Validation Error',
+        description: 'Please correct the errors in the form',
+        variant: 'destructive',
+      });
+    }
   };
 
   const getStatusColor = (status: string) => {
@@ -96,191 +155,200 @@ export default function MaintenanceRequests() {
   };
 
   if (isLoading) {
-    return <div className="flex justify-center py-8">Loading...</div>;
+    return (
+      <div className="flex justify-center items-center py-8">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading maintenance requests...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Card className="max-w-md mx-auto mt-8">
+        <CardContent className="p-6 text-center">
+          <p className="text-red-600 mb-4">
+            {getErrorMessage(error)}
+          </p>
+          <Button onClick={() => window.location.reload()}>
+            Try Again
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Maintenance Requests</h1>
-          <p className="text-gray-600">Manage your maintenance requests</p>
-        </div>
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="h-4 w-4 mr-2" />
-              New Request
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Create Maintenance Request</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <Label htmlFor="title">Title</Label>
-                <Input
-                  id="title"
+    <ErrorBoundary>
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Maintenance Requests</h1>
+            <p className="text-gray-600">Manage your maintenance requests</p>
+          </div>
+          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="h-4 w-4 mr-2" />
+                New Request
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Create Maintenance Request</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <InputField
+                  label="Title"
                   value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  onChange={(value) => setFormData({ ...formData, title: value as string })}
+                  placeholder="Brief description of the issue"
+                  error={validationErrors.title}
                   required
                 />
-              </div>
-              <div>
-                <Label htmlFor="description">Description</Label>
-                <Textarea
-                  id="description"
+                
+                <TextareaField
+                  label="Description"
                   value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  onChange={(value) => setFormData({ ...formData, description: value })}
+                  placeholder="Detailed description of the maintenance issue"
+                  rows={4}
+                  error={validationErrors.description}
                   required
                 />
-              </div>
-              <div>
-                <Label htmlFor="category">Category</Label>
-                <Select
+                
+                <SelectField
+                  label="Category"
                   value={formData.category}
-                  onValueChange={(value: MaintenanceCategory) => setFormData({ ...formData, category: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="plumbing">Plumbing</SelectItem>
-                    <SelectItem value="electrical">Electrical</SelectItem>
-                    <SelectItem value="hvac">HVAC</SelectItem>
-                    <SelectItem value="appliance">Appliance</SelectItem>
-                    <SelectItem value="structural">Structural</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="urgency">Urgency</Label>
-                <Select
+                  onChange={(value) => setFormData({ ...formData, category: value as MaintenanceCategory })}
+                  options={categoryOptions}
+                  placeholder="Select category"
+                  error={validationErrors.category}
+                  required
+                />
+                
+                <SelectField
+                  label="Urgency"
                   value={formData.urgency}
-                  onValueChange={(value: MaintenanceUrgency) => setFormData({ ...formData, urgency: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="low">Low</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="emergency">Emergency</SelectItem>
-                  </SelectContent>
-                </Select>
+                  onChange={(value) => setFormData({ ...formData, urgency: value as MaintenanceUrgency })}
+                  options={urgencyOptions}
+                  placeholder="Select urgency level"
+                  error={validationErrors.urgency}
+                  required
+                />
+                
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={createMutation.isPending}>
+                    {createMutation.isPending ? 'Creating...' : 'Create Request'}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        <div className="grid gap-4">
+          {requests?.requests.map((request) => (
+            <Card key={request.id}>
+              <CardContent className="p-6">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-2">
+                      <h3 className="font-semibold text-gray-900">{request.title}</h3>
+                      <Badge className={getStatusColor(request.status)}>
+                        {request.status.replace('_', ' ')}
+                      </Badge>
+                      <Badge className={getUrgencyColor(request.urgency)}>
+                        {request.urgency}
+                      </Badge>
+                    </div>
+                    <p className="text-gray-600 mb-2">{request.description}</p>
+                    <div className="flex items-center gap-4 text-sm text-gray-500">
+                      <span>Category: {request.category}</span>
+                      <span>Created: {new Date(request.createdAt).toLocaleDateString()}</span>
+                      {request.apartmentNumber && (
+                        <span>Apt: {request.apartmentNumber}</span>
+                      )}
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedRequest(request)}
+                  >
+                    <Eye className="h-4 w-4 mr-2" />
+                    View
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )) || (
+            <Card>
+              <CardContent className="p-6 text-center">
+                <p className="text-gray-500">No maintenance requests found</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        {/* Request Details Dialog */}
+        <Dialog open={!!selectedRequest} onOpenChange={() => setSelectedRequest(null)}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Request Details</DialogTitle>
+            </DialogHeader>
+            {selectedRequest && (
+              <div className="space-y-4">
+                <div>
+                  <label className="text-sm font-medium text-gray-500">Title</label>
+                  <p className="text-gray-900">{selectedRequest.title}</p>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-gray-500">Description</label>
+                  <p className="text-gray-900">{selectedRequest.description}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium text-gray-500">Category</label>
+                    <p className="text-gray-900">{selectedRequest.category}</p>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium text-gray-500">Urgency</label>
+                    <p className="text-gray-900">{selectedRequest.urgency}</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium text-gray-500">Status</label>
+                    <Badge className={getStatusColor(selectedRequest.status)}>
+                      {selectedRequest.status.replace('_', ' ')}
+                    </Badge>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium text-gray-500">Created</label>
+                    <p className="text-gray-900">{new Date(selectedRequest.createdAt).toLocaleDateString()}</p>
+                  </div>
+                </div>
+                {selectedRequest.apartmentNumber && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-500">Apartment</label>
+                    <p className="text-gray-900">
+                      {selectedRequest.apartmentNumber}
+                      {selectedRequest.block && `, Block ${selectedRequest.block}`}
+                      {selectedRequest.floor && `, Floor ${selectedRequest.floor}`}
+                    </p>
+                  </div>
+                )}
               </div>
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={createMutation.isPending}>
-                  {createMutation.isPending ? 'Creating...' : 'Create Request'}
-                </Button>
-              </div>
-            </form>
+            )}
           </DialogContent>
         </Dialog>
       </div>
-
-      <div className="grid gap-4">
-        {requests?.requests.map((request) => (
-          <Card key={request.id}>
-            <CardContent className="p-6">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-2">
-                    <h3 className="font-semibold text-gray-900">{request.title}</h3>
-                    <Badge className={getStatusColor(request.status)}>
-                      {request.status.replace('_', ' ')}
-                    </Badge>
-                    <Badge className={getUrgencyColor(request.urgency)}>
-                      {request.urgency}
-                    </Badge>
-                  </div>
-                  <p className="text-gray-600 mb-2">{request.description}</p>
-                  <div className="flex items-center gap-4 text-sm text-gray-500">
-                    <span>Category: {request.category}</span>
-                    <span>Created: {new Date(request.createdAt).toLocaleDateString()}</span>
-                    {request.apartmentNumber && (
-                      <span>Apt: {request.apartmentNumber}</span>
-                    )}
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelectedRequest(request)}
-                >
-                  <Eye className="h-4 w-4 mr-2" />
-                  View
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )) || (
-          <Card>
-            <CardContent className="p-6 text-center">
-              <p className="text-gray-500">No maintenance requests found</p>
-            </CardContent>
-          </Card>
-        )}
-      </div>
-
-      {/* Request Details Dialog */}
-      <Dialog open={!!selectedRequest} onOpenChange={() => setSelectedRequest(null)}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Request Details</DialogTitle>
-          </DialogHeader>
-          {selectedRequest && (
-            <div className="space-y-4">
-              <div>
-                <Label>Title</Label>
-                <p className="text-gray-900">{selectedRequest.title}</p>
-              </div>
-              <div>
-                <Label>Description</Label>
-                <p className="text-gray-900">{selectedRequest.description}</p>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Category</Label>
-                  <p className="text-gray-900">{selectedRequest.category}</p>
-                </div>
-                <div>
-                  <Label>Urgency</Label>
-                  <p className="text-gray-900">{selectedRequest.urgency}</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Status</Label>
-                  <Badge className={getStatusColor(selectedRequest.status)}>
-                    {selectedRequest.status.replace('_', ' ')}
-                  </Badge>
-                </div>
-                <div>
-                  <Label>Created</Label>
-                  <p className="text-gray-900">{new Date(selectedRequest.createdAt).toLocaleDateString()}</p>
-                </div>
-              </div>
-              {selectedRequest.apartmentNumber && (
-                <div>
-                  <Label>Apartment</Label>
-                  <p className="text-gray-900">
-                    {selectedRequest.apartmentNumber}
-                    {selectedRequest.block && `, Block ${selectedRequest.block}`}
-                    {selectedRequest.floor && `, Floor ${selectedRequest.floor}`}
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
+    </ErrorBoundary>
   );
 }

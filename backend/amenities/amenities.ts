@@ -2,6 +2,7 @@ import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { amenitiesDB } from "./db";
 import { authDB } from "../auth/db";
+import { validateForm, commonRules, createValidationError } from "../utils/validation";
 
 export type AmenityType = "clubhouse" | "gym" | "pool" | "hall" | "court" | "garden" | "other";
 export type BookingStatus = "confirmed" | "cancelled" | "completed";
@@ -88,6 +89,92 @@ export interface GetAvailabilityResponse {
   slots: TimeSlot[];
 }
 
+// Validation rules for amenity creation
+const createAmenityRules = {
+  name: { ...commonRules.name, maxLength: 100 },
+  description: { maxLength: 500 },
+  type: { 
+    required: true,
+    custom: (value: string) => {
+      const validTypes = ["clubhouse", "gym", "pool", "hall", "court", "garden", "other"];
+      if (!validTypes.includes(value)) {
+        return 'Please select a valid amenity type';
+      }
+      return null;
+    }
+  },
+  capacity: {
+    min: 1,
+    max: 1000,
+    custom: (value: number) => {
+      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+        return 'Capacity must be a positive whole number';
+      }
+      return null;
+    }
+  },
+  hourlyRate: {
+    min: 0,
+    custom: (value: number) => {
+      if (value !== undefined && (typeof value !== 'number' || value < 0)) {
+        return 'Hourly rate must be a non-negative number';
+      }
+      return null;
+    }
+  },
+  operatingHoursStart: commonRules.time,
+  operatingHoursEnd: commonRules.time,
+  advanceBookingDays: {
+    min: 1,
+    max: 365,
+    custom: (value: number) => {
+      if (value !== undefined && (!Number.isInteger(value) || value < 1 || value > 365)) {
+        return 'Advance booking days must be between 1 and 365';
+      }
+      return null;
+    }
+  },
+  minBookingDuration: {
+    min: 15,
+    max: 1440,
+    custom: (value: number) => {
+      if (value !== undefined && (!Number.isInteger(value) || value < 15)) {
+        return 'Minimum booking duration must be at least 15 minutes';
+      }
+      return null;
+    }
+  },
+  maxBookingDuration: {
+    min: 30,
+    max: 1440,
+    custom: (value: number) => {
+      if (value !== undefined && (!Number.isInteger(value) || value < 30)) {
+        return 'Maximum booking duration must be at least 30 minutes';
+      }
+      return null;
+    }
+  }
+};
+
+// Validation rules for booking creation
+const createBookingRules = {
+  amenityId: commonRules.positiveInteger,
+  bookingDate: commonRules.futureDate,
+  startTime: { ...commonRules.time, required: true },
+  endTime: { ...commonRules.time, required: true },
+  purpose: { maxLength: 500 },
+  guestCount: {
+    min: 1,
+    max: 100,
+    custom: (value: number) => {
+      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+        return 'Guest count must be at least 1';
+      }
+      return null;
+    }
+  }
+};
+
 // Creates a new amenity (admin only).
 export const createAmenity = api<CreateAmenityRequest, Amenity>(
   { auth: true, expose: true, method: "POST", path: "/amenities" },
@@ -96,6 +183,30 @@ export const createAmenity = api<CreateAmenityRequest, Amenity>(
     
     if (auth.role !== "admin") {
       throw APIError.permissionDenied("Only admins can create amenities");
+    }
+
+    // Validate input
+    const errors = validateForm(req, createAmenityRules);
+    if (Object.keys(errors).length > 0) {
+      throw APIError.invalidArgument(`Validation failed: ${Object.values(errors).join(', ')}`);
+    }
+
+    // Additional validation for operating hours
+    if (req.operatingHoursStart && req.operatingHoursEnd) {
+      const startTime = new Date(`1970-01-01T${req.operatingHoursStart}:00`);
+      const endTime = new Date(`1970-01-01T${req.operatingHoursEnd}:00`);
+      
+      if (startTime >= endTime) {
+        throw APIError.invalidArgument("Operating end time must be after start time");
+      }
+    }
+
+    // Validate min/max booking duration relationship
+    const minDuration = req.minBookingDuration || 60;
+    const maxDuration = req.maxBookingDuration || 480;
+    
+    if (minDuration >= maxDuration) {
+      throw APIError.invalidArgument("Maximum booking duration must be greater than minimum booking duration");
     }
     
     const result = await amenitiesDB.queryRow<{id: number}>`
@@ -106,7 +217,7 @@ export const createAmenity = api<CreateAmenityRequest, Amenity>(
       VALUES (
         ${req.name}, ${req.description}, ${req.type}, ${req.capacity}, ${req.hourlyRate || 0},
         ${req.operatingHoursStart}, ${req.operatingHoursEnd}, ${req.advanceBookingDays || 30},
-        ${req.minBookingDuration || 60}, ${req.maxBookingDuration || 480}
+        ${minDuration}, ${maxDuration}
       )
       RETURNING id
     `;
@@ -148,17 +259,32 @@ export const createBooking = api<CreateBookingRequest, AmenityBooking>(
   async (req) => {
     const auth = getAuthData()!;
     
+    // Validate input
+    const errors = validateForm(req, createBookingRules);
+    if (Object.keys(errors).length > 0) {
+      throw APIError.invalidArgument(`Validation failed: ${Object.values(errors).join(', ')}`);
+    }
+
+    // Validate time range
+    const startTime = new Date(`1970-01-01T${req.startTime}:00`);
+    const endTime = new Date(`1970-01-01T${req.endTime}:00`);
+    
+    if (startTime >= endTime) {
+      throw APIError.invalidArgument("End time must be after start time");
+    }
+
     // Verify amenity exists and is active
     const amenity = await amenitiesDB.queryRow<{
       isActive: boolean;
       hourlyRate: number;
+      capacity?: number;
       advanceBookingDays: number;
       minBookingDuration: number;
       maxBookingDuration: number;
       operatingHoursStart?: string;
       operatingHoursEnd?: string;
     }>`
-      SELECT is_active as "isActive", hourly_rate as "hourlyRate", 
+      SELECT is_active as "isActive", hourly_rate as "hourlyRate", capacity,
              advance_booking_days as "advanceBookingDays",
              min_booking_duration as "minBookingDuration", 
              max_booking_duration as "maxBookingDuration",
@@ -173,25 +299,42 @@ export const createBooking = api<CreateBookingRequest, AmenityBooking>(
     }
     
     if (!amenity.isActive) {
-      throw APIError.invalidArgument("Amenity is not active");
+      throw APIError.invalidArgument("Amenity is not available for booking");
+    }
+
+    // Validate guest count against capacity
+    const guestCount = req.guestCount || 1;
+    if (amenity.capacity && guestCount > amenity.capacity) {
+      throw APIError.invalidArgument(`Guest count (${guestCount}) exceeds amenity capacity (${amenity.capacity})`);
     }
     
     // Validate booking date is within advance booking limit
     const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const bookingDate = new Date(req.bookingDate);
+    bookingDate.setHours(0, 0, 0, 0);
     const maxBookingDate = new Date(today);
     maxBookingDate.setDate(today.getDate() + amenity.advanceBookingDays);
     
-    if (req.bookingDate > maxBookingDate) {
+    if (bookingDate > maxBookingDate) {
       throw APIError.invalidArgument(`Booking can only be made ${amenity.advanceBookingDays} days in advance`);
     }
     
-    if (req.bookingDate < today) {
+    if (bookingDate < today) {
       throw APIError.invalidArgument("Cannot book for past dates");
+    }
+
+    // Validate operating hours
+    if (amenity.operatingHoursStart && amenity.operatingHoursEnd) {
+      const opStart = new Date(`1970-01-01T${amenity.operatingHoursStart}:00`);
+      const opEnd = new Date(`1970-01-01T${amenity.operatingHoursEnd}:00`);
+      
+      if (startTime < opStart || endTime > opEnd) {
+        throw APIError.invalidArgument(`Booking must be within operating hours (${amenity.operatingHoursStart} - ${amenity.operatingHoursEnd})`);
+      }
     }
     
     // Calculate duration and validate
-    const startTime = new Date(`1970-01-01T${req.startTime}:00`);
-    const endTime = new Date(`1970-01-01T${req.endTime}:00`);
     const durationMinutes = (endTime.getTime() - startTime.getTime()) / (1000 * 60);
     
     if (durationMinutes < amenity.minBookingDuration) {
@@ -217,7 +360,7 @@ export const createBooking = api<CreateBookingRequest, AmenityBooking>(
     `;
     
     if (overlapping!.count > 0) {
-      throw APIError.invalidArgument("Time slot is already booked");
+      throw APIError.invalidArgument("This time slot is already booked. Please choose a different time.");
     }
     
     // Calculate total amount
@@ -237,7 +380,7 @@ export const createBooking = api<CreateBookingRequest, AmenityBooking>(
       )
       VALUES (
         ${req.amenityId}, ${auth.userID}, ${req.bookingDate}, ${req.startTime}, ${req.endTime},
-        ${req.purpose}, ${req.guestCount || 1}, ${totalAmount}, 
+        ${req.purpose}, ${guestCount}, ${totalAmount}, 
         ${user?.apartmentNumber}, ${user?.block}, ${user?.floor}
       )
       RETURNING id
@@ -301,6 +444,15 @@ export const listBookings = api<void, ListBookingsResponse>(
 export const getAvailability = api<GetAvailabilityRequest, GetAvailabilityResponse>(
   { auth: true, expose: true, method: "GET", path: "/amenities/:amenityId/availability" },
   async (req) => {
+    // Validate input
+    if (!req.amenityId || req.amenityId <= 0) {
+      throw APIError.invalidArgument("Invalid amenity ID");
+    }
+
+    if (!req.date || isNaN(new Date(req.date).getTime())) {
+      throw APIError.invalidArgument("Invalid date");
+    }
+
     // Get amenity operating hours
     const amenity = await amenitiesDB.queryRow<{
       operatingHoursStart?: string;
@@ -315,7 +467,7 @@ export const getAvailability = api<GetAvailabilityRequest, GetAvailabilityRespon
     `;
     
     if (!amenity) {
-      throw APIError.notFound("Amenity not found");
+      throw APIError.notFound("Amenity not found or not available");
     }
     
     // Get existing bookings for the date
@@ -366,8 +518,12 @@ export const cancelBooking = api<{id: number}, AmenityBooking>(
   async (req) => {
     const auth = getAuthData()!;
     
-    const booking = await amenitiesDB.queryRow<{userId: string, bookingDate: Date}>`
-      SELECT user_id as "userId", booking_date as "bookingDate"
+    if (!req.id || req.id <= 0) {
+      throw APIError.invalidArgument("Invalid booking ID");
+    }
+    
+    const booking = await amenitiesDB.queryRow<{userId: string, bookingDate: Date, status: string}>`
+      SELECT user_id as "userId", booking_date as "bookingDate", status
       FROM amenity_bookings 
       WHERE id = ${req.id}
     `;
@@ -375,9 +531,17 @@ export const cancelBooking = api<{id: number}, AmenityBooking>(
     if (!booking) {
       throw APIError.notFound("Booking not found");
     }
+
+    if (booking.status === 'cancelled') {
+      throw APIError.invalidArgument("Booking is already cancelled");
+    }
+
+    if (booking.status === 'completed') {
+      throw APIError.invalidArgument("Cannot cancel a completed booking");
+    }
     
     if (auth.role === "resident" && booking.userId !== auth.userID) {
-      throw APIError.permissionDenied("Access denied");
+      throw APIError.permissionDenied("You can only cancel your own bookings");
     }
     
     // Check if booking can be cancelled (at least 24 hours before)
