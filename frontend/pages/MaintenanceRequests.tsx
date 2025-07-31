@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Filter, Eye } from 'lucide-react';
+import { Plus, Filter, Eye, Image as ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { useBackend } from '../hooks/useBackend';
 import { validateForm, commonRules, getErrorMessage } from '../utils/validation';
 import { InputField, TextareaField, SelectField } from '../components/FormField';
+import ImageUpload from '../components/ImageUpload';
 import ErrorBoundary from '../components/ErrorBoundary';
 import type { MaintenanceRequest, CreateMaintenanceRequest, MaintenanceCategory, MaintenanceUrgency } from '~backend/maintenance/requests';
 
@@ -61,6 +62,7 @@ export default function MaintenanceRequests() {
     description: '',
     category: 'other',
     urgency: 'medium',
+    images: [],
   });
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
@@ -84,6 +86,7 @@ export default function MaintenanceRequests() {
         description: '',
         category: 'other',
         urgency: 'medium',
+        images: [],
       });
       setValidationErrors({});
       toast({
@@ -195,7 +198,7 @@ export default function MaintenanceRequests() {
                 New Request
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Create Maintenance Request</DialogTitle>
               </DialogHeader>
@@ -219,25 +222,41 @@ export default function MaintenanceRequests() {
                   required
                 />
                 
-                <SelectField
-                  label="Category"
-                  value={formData.category}
-                  onChange={(value) => setFormData({ ...formData, category: value as MaintenanceCategory })}
-                  options={categoryOptions}
-                  placeholder="Select category"
-                  error={validationErrors.category}
-                  required
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <SelectField
+                    label="Category"
+                    value={formData.category}
+                    onChange={(value) => setFormData({ ...formData, category: value as MaintenanceCategory })}
+                    options={categoryOptions}
+                    placeholder="Select category"
+                    error={validationErrors.category}
+                    required
+                  />
+                  
+                  <SelectField
+                    label="Urgency"
+                    value={formData.urgency}
+                    onChange={(value) => setFormData({ ...formData, urgency: value as MaintenanceUrgency })}
+                    options={urgencyOptions}
+                    placeholder="Select urgency level"
+                    error={validationErrors.urgency}
+                    required
+                  />
+                </div>
                 
-                <SelectField
-                  label="Urgency"
-                  value={formData.urgency}
-                  onChange={(value) => setFormData({ ...formData, urgency: value as MaintenanceUrgency })}
-                  options={urgencyOptions}
-                  placeholder="Select urgency level"
-                  error={validationErrors.urgency}
-                  required
-                />
+                <div>
+                  <label className="text-sm font-medium text-gray-700 mb-2 block">
+                    Images (Optional)
+                  </label>
+                  <ImageUpload
+                    images={formData.images || []}
+                    onImagesChange={(images) => setFormData({ ...formData, images })}
+                    maxImages={5}
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    Add photos to help explain the issue. Maximum 5 images.
+                  </p>
+                </div>
                 
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
@@ -266,6 +285,12 @@ export default function MaintenanceRequests() {
                       <Badge className={getUrgencyColor(request.urgency)}>
                         {request.urgency}
                       </Badge>
+                      {request.images.length > 0 && (
+                        <Badge variant="outline" className="flex items-center gap-1">
+                          <ImageIcon className="h-3 w-3" />
+                          {request.images.length}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-gray-600 mb-2">{request.description}</p>
                     <div className="flex items-center gap-4 text-sm text-gray-500">
@@ -298,7 +323,7 @@ export default function MaintenanceRequests() {
 
         {/* Request Details Dialog */}
         <Dialog open={!!selectedRequest} onOpenChange={() => setSelectedRequest(null)}>
-          <DialogContent className="sm:max-w-lg">
+          <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Request Details</DialogTitle>
             </DialogHeader>
@@ -310,7 +335,7 @@ export default function MaintenanceRequests() {
                 </div>
                 <div>
                   <label className="text-sm font-medium text-gray-500">Description</label>
-                  <p className="text-gray-900">{selectedRequest.description}</p>
+                  <p className="text-gray-900 whitespace-pre-wrap">{selectedRequest.description}</p>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -342,6 +367,17 @@ export default function MaintenanceRequests() {
                       {selectedRequest.block && `, Block ${selectedRequest.block}`}
                       {selectedRequest.floor && `, Floor ${selectedRequest.floor}`}
                     </p>
+                  </div>
+                )}
+                {selectedRequest.images.length > 0 && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-500 mb-2 block">Images</label>
+                    <ImageUpload
+                      images={selectedRequest.images}
+                      onImagesChange={() => {}} // Read-only
+                      disabled={true}
+                      className="pointer-events-none"
+                    />
                   </div>
                 )}
               </div>

@@ -2,6 +2,7 @@ import { api, APIError } from "encore.dev/api";
 import { getAuthData } from "~encore/auth";
 import { maintenanceDB } from "./db";
 import { authDB } from "../auth/db";
+import { validateForm, commonRules, createValidationError } from "../utils/validation";
 
 export type MaintenanceCategory = "plumbing" | "electrical" | "hvac" | "appliance" | "structural" | "other";
 export type MaintenanceUrgency = "low" | "medium" | "high" | "emergency";
@@ -59,11 +60,51 @@ export interface GetMaintenanceUpdatesResponse {
   updates: MaintenanceUpdate[];
 }
 
+// Validation rules for maintenance request creation
+const createRequestRules = {
+  title: { ...commonRules.title, maxLength: 100 },
+  description: { ...commonRules.description, maxLength: 1000 },
+  category: {
+    required: true,
+    custom: (value: string) => {
+      const validCategories = ['plumbing', 'electrical', 'hvac', 'appliance', 'structural', 'other'];
+      if (!validCategories.includes(value)) {
+        return 'Please select a valid category';
+      }
+      return null;
+    }
+  },
+  urgency: {
+    required: true,
+    custom: (value: string) => {
+      const validUrgencies = ['low', 'medium', 'high', 'emergency'];
+      if (!validUrgencies.includes(value)) {
+        return 'Please select a valid urgency level';
+      }
+      return null;
+    }
+  },
+  images: {
+    custom: (value: string[]) => {
+      if (value && value.length > 5) {
+        return 'Maximum 5 images allowed per request';
+      }
+      return null;
+    }
+  }
+};
+
 // Creates a new maintenance request.
 export const createRequest = api<CreateMaintenanceRequest, MaintenanceRequest>(
   { auth: true, expose: true, method: "POST", path: "/maintenance/requests" },
   async (req) => {
     const auth = getAuthData()!;
+    
+    // Validate input
+    const errors = validateForm(req, createRequestRules);
+    if (Object.keys(errors).length > 0) {
+      throw APIError.invalidArgument(`Validation failed: ${Object.values(errors).join(', ')}`);
+    }
     
     // Get user's apartment info
     const user = await authDB.queryRow<{apartmentNumber?: string, block?: string, floor?: number}>`
