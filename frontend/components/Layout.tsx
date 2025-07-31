@@ -11,7 +11,8 @@ import {
   Calendar, 
   Phone,
   Menu,
-  X
+  X,
+  Receipt
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -25,6 +26,7 @@ const navigation = [
   { name: 'Complaints', href: '/complaints', icon: MessageSquare },
   { name: 'Amenities', href: '/amenities', icon: Calendar },
   { name: 'Emergency', href: '/emergency', icon: Phone },
+  { name: 'Billing', href: '/billing', icon: Receipt },
 ];
 
 interface LayoutProps {

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { clerkPublishableKey } from './config';
 import Layout from './components/Layout';
+import SubscriptionGuard from './components/SubscriptionGuard';
 import Dashboard from './pages/Dashboard';
 import MaintenanceRequests from './pages/MaintenanceRequests';
 import VisitorManagement from './pages/VisitorManagement';
@@ -13,26 +14,30 @@ import Complaints from './pages/Complaints';
 import AmenitiesBooking from './pages/AmenitiesBooking';
 import EmergencyContacts from './pages/EmergencyContacts';
 import Profile from './pages/Profile';
+import Billing from './pages/Billing';
 
 const queryClient = new QueryClient();
 
 function AppInner() {
   return (
     <Router>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/maintenance" element={<MaintenanceRequests />} />
-          <Route path="/visitors" element={<VisitorManagement />} />
-          <Route path="/payments" element={<PaymentsDues />} />
-          <Route path="/announcements" element={<Announcements />} />
-          <Route path="/complaints" element={<Complaints />} />
-          <Route path="/amenities" element={<AmenitiesBooking />} />
-          <Route path="/emergency" element={<EmergencyContacts />} />
-          <Route path="/profile" element={<Profile />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Layout>
+      <SubscriptionGuard>
+        <Layout>
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/maintenance" element={<MaintenanceRequests />} />
+            <Route path="/visitors" element={<VisitorManagement />} />
+            <Route path="/payments" element={<PaymentsDues />} />
+            <Route path="/announcements" element={<Announcements />} />
+            <Route path="/complaints" element={<Complaints />} />
+            <Route path="/amenities" element={<AmenitiesBooking />} />
+            <Route path="/emergency" element={<EmergencyContacts />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/billing" element={<Billing />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Layout>
+      </SubscriptionGuard>
     </Router>
   );
 }
