@@ -23,18 +23,29 @@ export interface AuthData {
 // TODO: Configure this for your own domain when deploying to production.
 const AUTHORIZED_PARTIES = [
   "https://*.lp.dev",
+  "http://localhost:5173", // For local development
+  "http://127.0.0.1:5173", // Alternative localhost
+  "http://localhost:4173", // For Vite preview
+  "http://127.0.0.1:4173", // Alternative localhost for preview
+  "http://localhost:5174", // For local development (alternate port)
+  "http://127.0.0.1:5174", // Alternative localhost (alternate port)
+  "http://192.168.64.1:5173", // Network IP for mobile access
+  "http://192.168.31.31:5173", // Network IP for mobile access
+  "http://192.168.64.1:5174", // Network IP for mobile access (alternate port)
+  "http://192.168.31.31:5174", // Network IP for mobile access (alternate port)
 ];
 
 const auth = authHandler<AuthParams, AuthData>(
   async (data) => {
     // Resolve the authenticated user from the authorization header or session cookie.
     const token = data.authorization?.replace("Bearer ", "") ?? data.session?.value;
+    console.log("Received token:", token ? `${token.substring(0, 20)}...` : "null");
     if (!token) {
       throw APIError.unauthenticated("missing token");
     }
 
     try {
-      const verifiedToken = await clerkClient.verifyToken(token, {
+      const verifiedToken = await verifyToken(token, {
         authorizedParties: AUTHORIZED_PARTIES,
         secretKey: clerkSecretKey(),
       });
@@ -68,7 +79,8 @@ const auth = authHandler<AuthParams, AuthData>(
         role: dbUser.role as "resident" | "admin" | "staff",
       };
     } catch (err) {
-      throw APIError.unauthenticated("invalid token", err);
+      console.error("Token verification failed:", err);
+      throw APIError.unauthenticated("invalid token", err instanceof Error ? err : undefined);
     }
   }
 );

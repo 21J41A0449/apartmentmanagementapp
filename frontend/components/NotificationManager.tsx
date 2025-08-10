@@ -50,33 +50,79 @@ export default function NotificationManager({ className }: NotificationManagerPr
         throw new Error('VAPID key not available');
       }
 
+      // Check if running on HTTPS or localhost
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        throw new Error('Push notifications require HTTPS or localhost. Current protocol: ' + location.protocol);
+      }
+
+      console.log('Environment check passed:', {
+        protocol: location.protocol,
+        hostname: location.hostname,
+        vapidKey: vapidKey?.publicKey ? 'Available' : 'Missing'
+      });
+
       // Request permission
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
         throw new Error('Notification permission denied');
       }
 
+      // Check if service worker is supported
+      if (!('serviceWorker' in navigator)) {
+        throw new Error('Service Worker not supported');
+      }
+
       // Register service worker
-      const registration = await navigator.serviceWorker.register('/sw.js');
+      let registration;
+      try {
+        registration = await navigator.serviceWorker.register('/sw.js', {
+          scope: '/'
+        });
+        console.log('Service Worker registered:', registration);
+      } catch (error) {
+        console.error('Service Worker registration failed:', error);
+        throw new Error('Failed to register service worker');
+      }
+
+      // Wait for service worker to be ready
       await navigator.serviceWorker.ready;
+      console.log('Service Worker ready');
+
+      // Check if push manager is available
+      if (!registration.pushManager) {
+        throw new Error('Push messaging not supported');
+      }
 
       // Subscribe to push notifications
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey.publicKey),
-      });
+      let subscription;
+      try {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey.publicKey),
+        });
+        console.log('Push subscription created:', subscription);
+      } catch (error) {
+        console.error('Push subscription failed:', error);
+        throw new Error('Failed to create push subscription');
+      }
 
       // Send subscription to backend
-      await backend.notifications.subscribeToPush({
-        subscription: {
-          endpoint: subscription.endpoint,
-          keys: {
-            p256dh: arrayBufferToBase64(subscription.getKey('p256dh')!),
-            auth: arrayBufferToBase64(subscription.getKey('auth')!),
+      try {
+        await backend.notifications.subscribeToPush({
+          subscription: {
+            endpoint: subscription.endpoint,
+            keys: {
+              p256dh: arrayBufferToBase64(subscription.getKey('p256dh')!),
+              auth: arrayBufferToBase64(subscription.getKey('auth')!),
+            },
           },
-        },
-        userAgent: navigator.userAgent,
-      });
+          userAgent: navigator.userAgent,
+        });
+        console.log('Subscription sent to backend successfully');
+      } catch (error) {
+        console.error('Failed to send subscription to backend:', error);
+        throw new Error('Failed to register with server');
+      }
 
       return subscription;
     },
@@ -90,9 +136,25 @@ export default function NotificationManager({ className }: NotificationManagerPr
     },
     onError: (error) => {
       console.error('Failed to subscribe to push notifications:', error);
+      let errorMessage = 'Failed to enable push notifications';
+      
+      if (error instanceof Error) {
+        if (error.message.includes('HTTPS')) {
+          errorMessage = 'Push notifications require HTTPS. Please use a secure connection.';
+        } else if (error.message.includes('VAPID')) {
+          errorMessage = 'Push notification service not configured properly.';
+        } else if (error.message.includes('permission')) {
+          errorMessage = 'Notification permission denied. Please allow notifications in your browser.';
+        } else if (error.message.includes('Service Worker')) {
+          errorMessage = 'Service Worker registration failed. Please refresh the page.';
+        } else {
+          errorMessage = `Error: ${error.message}`;
+        }
+      }
+      
       toast({
-        title: 'Error',
-        description: 'Failed to enable push notifications',
+        title: 'Push Notification Error',
+        description: errorMessage,
         variant: 'destructive',
       });
     },

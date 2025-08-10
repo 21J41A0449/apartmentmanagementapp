@@ -4,7 +4,7 @@
 		/* Basic Options */
 		"lib": ["ES2022"],
 		"target": "ES2022",
-		"module": "ES2022",
+		"module": "ESNext",
 		"types": ["node"],
 		"paths": {
 			"~encore/*": ["./encore.gen/*"]
@@ -19,6 +19,7 @@
 		/* Module Resolution Options */
 		"moduleResolution": "bundler",
 		"allowSyntheticDefaultImports": true,
+		"esModuleInterop": true,
 		"isolatedModules": true,
 		"sourceMap": true,
 

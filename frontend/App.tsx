@@ -6,6 +6,7 @@ import { clerkPublishableKey } from './config';
 import Layout from './components/Layout';
 import SubscriptionGuard from './components/SubscriptionGuard';
 import ErrorBoundary from './components/ErrorBoundary';
+import { usePWA } from './hooks/usePWA';
 import Dashboard from './pages/Dashboard';
 import MaintenanceRequests from './pages/MaintenanceRequests';
 import VisitorManagement from './pages/VisitorManagement';
@@ -38,6 +39,9 @@ const queryClient = new QueryClient({
 });
 
 function AppInner() {
+  // Initialize PWA functionality
+  usePWA();
+
   return (
     <Router>
       <ErrorBoundary>

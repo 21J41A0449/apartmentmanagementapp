@@ -1,9 +1,22 @@
-// Service Worker for Push Notifications
+// Service Worker for PWA and Push Notifications
 const CACHE_NAME = 'apartment-app-v1';
+const urlsToCache = [
+  '/',
+  '/manifest.json',
+  '/icon-192x192.png',
+  '/badge-72x72.png'
+];
 
 // Install event
 self.addEventListener('install', (event) => {
   console.log('Service Worker installing');
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => {
+        console.log('Opened cache');
+        return cache.addAll(urlsToCache);
+      })
+  );
   self.skipWaiting();
 });
 
@@ -99,9 +112,9 @@ async function doBackgroundSync() {
   console.log('Performing background sync');
 }
 
-// Fetch event (for caching, if needed)
+// Fetch event - Cache first, then network
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests for now
+  // Only handle GET requests
   if (event.request.method !== 'GET') {
     return;
   }
@@ -111,6 +124,34 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For now, just let requests go through normally
-  // In the future, we could implement caching strategies here
+  // Skip API requests (let them go to network)
+  if (event.request.url.includes('/api/')) {
+    return;
+  }
+
+  event.respondWith(
+    caches.match(event.request)
+      .then((response) => {
+        // Return cached version or fetch from network
+        if (response) {
+          return response;
+        }
+        return fetch(event.request).then((response) => {
+          // Don't cache non-successful responses
+          if (!response || response.status !== 200 || response.type !== 'basic') {
+            return response;
+          }
+
+          // Clone the response
+          const responseToCache = response.clone();
+
+          caches.open(CACHE_NAME)
+            .then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+
+          return response;
+        });
+      })
+  );
 });

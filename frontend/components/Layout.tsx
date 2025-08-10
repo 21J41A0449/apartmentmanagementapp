@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import NotificationManager from './NotificationManager';
+import InstallPWA from './InstallPWA';
 
 const navigation = [
   { name: 'Dashboard', href: '/', icon: Home },
@@ -128,6 +129,7 @@ export default function Layout({ children }: LayoutProps) {
           <div className="flex flex-1 gap-x-4 self-stretch lg:gap-x-6">
             <div className="flex flex-1" />
             <div className="flex items-center gap-x-4 lg:gap-x-6">
+              <InstallPWA variant="button" />
               <NotificationManager />
               <UserButton afterSignOutUrl="/" />
             </div>

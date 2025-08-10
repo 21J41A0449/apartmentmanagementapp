@@ -7,11 +7,25 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle,
-  Clock
+  Clock,
+  TrendingUp,
+  Activity,
+  Bell,
+  Home,
+  Zap,
+  RefreshCw,
+  Sparkles,
+  Star,
+  Heart,
+  Flame
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useBackend } from '../hooks/useBackend';
+import InstallPWA from '../components/InstallPWA';
+import PWADebug from '../components/PWADebug';
+import NotificationManager from '../components/NotificationManager';
 
 export default function Dashboard() {
   const backend = useBackend();
@@ -77,55 +91,80 @@ export default function Dashboard() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'pending':
-        return 'bg-yellow-100 text-yellow-800';
+        return 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white font-bold shadow-lg border-0';
       case 'in_progress':
       case 'assigned':
-        return 'bg-blue-100 text-blue-800';
+        return 'bg-gradient-to-r from-blue-400 to-indigo-600 text-white font-bold shadow-lg border-0';
       case 'completed':
-        return 'bg-green-100 text-green-800';
+        return 'bg-gradient-to-r from-green-400 to-emerald-600 text-white font-bold shadow-lg border-0';
       case 'cancelled':
-        return 'bg-gray-100 text-gray-800';
+        return 'bg-gradient-to-r from-gray-400 to-slate-600 text-white font-bold shadow-lg border-0';
       default:
-        return 'bg-gray-100 text-gray-800';
+        return 'bg-gradient-to-r from-gray-400 to-slate-600 text-white font-bold shadow-lg border-0';
     }
   };
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {
       case 'urgent':
-        return 'bg-red-100 text-red-800';
+        return 'bg-gradient-to-r from-red-500 to-pink-600 text-white font-bold shadow-lg border-0 animate-pulse';
       case 'high':
-        return 'bg-orange-100 text-orange-800';
+        return 'bg-gradient-to-r from-orange-400 to-red-500 text-white font-bold shadow-lg border-0';
       case 'medium':
-        return 'bg-yellow-100 text-yellow-800';
+        return 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white font-bold shadow-lg border-0';
       case 'low':
-        return 'bg-green-100 text-green-800';
+        return 'bg-gradient-to-r from-green-400 to-teal-500 text-white font-bold shadow-lg border-0';
       default:
-        return 'bg-gray-100 text-gray-800';
+        return 'bg-gradient-to-r from-gray-400 to-slate-600 text-white font-bold shadow-lg border-0';
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-        <p className="text-gray-600">Welcome to your apartment management dashboard</p>
+<div className="space-y-8 bg-gradient-to-br from-pink-500 via-red-500 to-yellow-500 min-h-screen p-6">
+      <div className="text-center py-8">
+        <h1 className="text-5xl font-extrabold text-white drop-shadow-2xl mb-4 animate-pulse">🏠 Dashboard</h1>
+        <p className="text-white text-xl opacity-90">Welcome to your vibrant apartment management dashboard ✨</p>
       </div>
 
+      {/* PWA Install Banner */}
+      <InstallPWA variant="banner" className="mb-6" />
+      
+      {/* Notification Manager */}
+      <Card className="bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-xl border-0 mb-6">
+        <CardContent className="p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-3">
+              <div className="bg-white bg-opacity-20 rounded-full p-2">
+                <Bell className="h-5 w-5 text-white" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-white">
+                  🔔 Push Notifications
+                </p>
+                <p className="text-xs text-white opacity-90">
+                  Stay updated with important alerts
+                </p>
+              </div>
+            </div>
+            <NotificationManager />
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Stats */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
-            <Card key={stat.name}>
+            <Card key={stat.name} className="bg-gradient-to-br from-blue-600 via-purple-600 to-pink-600 text-white shadow-2xl border-0">
               <CardContent className="p-6">
                 <div className="flex items-center">
-                  <div className={`rounded-md p-3 ${stat.bgColor}`}>
-                    <Icon className={`h-6 w-6 ${stat.color}`} />
+                  <div className="rounded-full p-3 bg-white bg-opacity-20 backdrop-blur-sm">
+                    <Icon className="h-8 w-8 text-white" />
                   </div>
                   <div className="ml-4">
-                    <p className="text-sm font-medium text-gray-600">{stat.name}</p>
-                    <p className="text-2xl font-bold text-gray-900">{stat.value}</p>
+                    <p className="text-sm font-semibold text-white opacity-90">{stat.name}</p>
+                    <p className="text-3xl font-bold text-white">{stat.value}</p>
                   </div>
                 </div>
               </CardContent>
@@ -134,22 +173,23 @@ export default function Dashboard() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         {/* Recent Maintenance Requests */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Wrench className="h-5 w-5" />
+        <Card className="bg-gradient-to-br from-orange-400 to-red-500 text-white shadow-xl border-0">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-white">
+              <Wrench className="h-6 w-6 text-yellow-200" />
+              <Sparkles className="h-4 w-4 text-yellow-200" />
               Recent Maintenance Requests
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
               {maintenanceRequests?.requests.slice(0, 5).map((request) => (
-                <div key={request.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                <div key={request.id} className="flex items-center justify-between p-4 bg-white bg-opacity-20 backdrop-blur-sm rounded-xl border border-white/30">
                   <div className="flex-1">
-                    <p className="font-medium text-gray-900">{request.title}</p>
-                    <p className="text-sm text-gray-600">{request.category}</p>
+                    <p className="font-bold text-white">{request.title}</p>
+                    <p className="text-sm text-white opacity-80">{request.category}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge className={getStatusColor(request.status)}>
@@ -161,79 +201,82 @@ export default function Dashboard() {
                   </div>
                 </div>
               )) || (
-                <p className="text-gray-500 text-center py-4">No maintenance requests</p>
+                <p className="text-white opacity-70 text-center py-4">No maintenance requests</p>
               )}
             </div>
           </CardContent>
         </Card>
 
         {/* Recent Announcements */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Megaphone className="h-5 w-5" />
+        <Card className="bg-gradient-to-br from-green-400 to-blue-500 text-white shadow-xl border-0">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-white">
+              <Megaphone className="h-6 w-6 text-yellow-200" />
+              <Bell className="h-4 w-4 text-yellow-200" />
               Recent Announcements
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
               {announcements?.announcements.slice(0, 5).map((announcement) => (
-                <div key={announcement.id} className="p-3 bg-gray-50 rounded-lg">
+                <div key={announcement.id} className="p-4 bg-white bg-opacity-20 backdrop-blur-sm rounded-xl border border-white/30">
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
-                      <p className="font-medium text-gray-900">{announcement.title}</p>
-                      <p className="text-sm text-gray-600 mt-1">{announcement.content}</p>
+                      <p className="font-bold text-white">{announcement.title}</p>
+                      <p className="text-sm text-white opacity-80 mt-1">{announcement.content}</p>
                     </div>
                     <Badge className={getPriorityColor(announcement.priority)}>
                       {announcement.priority}
                     </Badge>
                   </div>
-                  <p className="text-xs text-gray-500 mt-2">
+                  <p className="text-xs text-white opacity-60 mt-2">
                     {new Date(announcement.createdAt).toLocaleDateString()}
                   </p>
                 </div>
               )) || (
-                <p className="text-gray-500 text-center py-4">No announcements</p>
+                <p className="text-white opacity-70 text-center py-4">No announcements</p>
               )}
             </div>
           </CardContent>
         </Card>
 
         {/* Pending Payments */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CreditCard className="h-5 w-5" />
+        <Card className="bg-gradient-to-br from-purple-500 to-pink-600 text-white shadow-xl border-0">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-white">
+              <CreditCard className="h-6 w-6 text-yellow-200" />
+              <TrendingUp className="h-4 w-4 text-yellow-200" />
               Pending Payments
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
               {paymentDues?.dues.filter(d => d.status === 'pending').slice(0, 5).map((due) => (
-                <div key={due.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                <div key={due.id} className="flex items-center justify-between p-4 bg-white bg-opacity-20 backdrop-blur-sm rounded-xl border border-white/30">
                   <div className="flex-1">
-                    <p className="font-medium text-gray-900">{due.title}</p>
-                    <p className="text-sm text-gray-600">Due: {new Date(due.dueDate).toLocaleDateString()}</p>
+                    <p className="font-bold text-white">{due.title}</p>
+                    <p className="text-sm text-white opacity-80">Due: {new Date(due.dueDate).toLocaleDateString()}</p>
                   </div>
                   <div className="text-right">
-                    <p className="font-bold text-gray-900">₹{due.amount}</p>
+                    <p className="font-bold text-white text-xl">₹{due.amount}</p>
                     <Badge className={getStatusColor(due.status)}>
                       {due.status}
                     </Badge>
                   </div>
                 </div>
               )) || (
-                <p className="text-gray-500 text-center py-4">No pending payments</p>
+                <p className="text-white opacity-70 text-center py-4">No pending payments</p>
               )}
             </div>
           </CardContent>
         </Card>
 
         {/* Upcoming Bookings */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Calendar className="h-5 w-5" />
+        <Card className="bg-gradient-to-br from-teal-400 to-cyan-600 text-white shadow-xl border-0">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-white">
+              <Calendar className="h-6 w-6 text-yellow-200" />
+              <Star className="h-4 w-4 text-yellow-200" />
               Upcoming Bookings
             </CardTitle>
           </CardHeader>
@@ -243,10 +286,10 @@ export default function Dashboard() {
                 .filter(b => new Date(b.bookingDate) >= new Date() && b.status === 'confirmed')
                 .slice(0, 5)
                 .map((booking) => (
-                  <div key={booking.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                  <div key={booking.id} className="flex items-center justify-between p-4 bg-white bg-opacity-20 backdrop-blur-sm rounded-xl border border-white/30">
                     <div className="flex-1">
-                      <p className="font-medium text-gray-900">Amenity #{booking.amenityId}</p>
-                      <p className="text-sm text-gray-600">
+                      <p className="font-bold text-white">Amenity #{booking.amenityId}</p>
+                      <p className="text-sm text-white opacity-80">
                         {new Date(booking.bookingDate).toLocaleDateString()} • {booking.startTime} - {booking.endTime}
                       </p>
                     </div>
@@ -255,12 +298,15 @@ export default function Dashboard() {
                     </Badge>
                   </div>
                 )) || (
-                <p className="text-gray-500 text-center py-4">No upcoming bookings</p>
+                <p className="text-white opacity-70 text-center py-4">No upcoming bookings</p>
               )}
             </div>
           </CardContent>
         </Card>
       </div>
+
+      {/* PWA Debug Info */}
+      <PWADebug />
     </div>
   );
 }

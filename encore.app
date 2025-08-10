@@ -1,8 +1,8 @@
 {
-  "id": "apartment-mgmt",
-  "runtime": {
-    "js": {
-      "packageManager": "npm"
-    }
-  }
+	"id": "apartment-management-app-ntf2",
+	"runtime": {
+		"js": {
+			"packageManager": "npm"
+		}
+	}
 }

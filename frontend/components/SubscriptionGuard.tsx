@@ -1,8 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@clerk/clerk-react';
 import { AlertTriangle, CreditCard, Calendar } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { useToast } from '@/components/ui/use-toast';
 import { useBackend } from '../hooks/useBackend';
 
 interface SubscriptionGuardProps {
@@ -78,13 +80,90 @@ function SubscriptionBanner({ subscription }: { subscription: any }) {
 
 function SubscriptionRequired({ access, subscription }: { access: any; subscription: any }) {
   const backend = useBackend();
+  const { userId } = useAuth();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const createSubscriptionMutation = useMutation({
+    mutationFn: async (data) => {
+      console.log('mutationFn called with data:', data);
+      try {
+        const result = await backend.billing.createSubscription(data);
+        console.log('createSubscription API result:', result);
+        return result;
+      } catch (error) {
+        console.error('API call failed:', error);
+        throw error;
+      }
+    },
+    onSuccess: (data) => {
+      console.log('createSubscription success:', data);
+      // Invalidate and refetch access and subscription queries
+      queryClient.invalidateQueries({ queryKey: ['billing-access'] });
+      queryClient.invalidateQueries({ queryKey: ['subscription'] });
+      toast({
+        title: "🎉 Trial Started!",
+        description: "Your 30-day free trial has been activated. Enjoy full access to all features!",
+      });
+    },
+    onError: (error: any) => {
+      console.error('createSubscription error:', error);
+      console.error('Error details:', {
+        message: error?.message,
+        cause: error?.cause,
+        stack: error?.stack,
+        response: error?.response,
+        status: error?.status,
+        errorCode: error?.code
+      });
+      
+      let errorMessage = "Failed to start trial. Please try again.";
+      
+      if (error?.message?.includes('already has a subscription')) {
+        errorMessage = "You already have an active subscription.";
+      } else if (error?.message?.includes('Authentication')) {
+        errorMessage = "Authentication failed. Please sign out and back in.";
+      } else if (error?.message?.includes('network') || error?.code === 'NETWORK_ERROR') {
+        errorMessage = "Network error. Please check your connection and try again.";
+      } else if (error?.cause?.message) {
+        errorMessage = error.cause.message;
+      } else if (error?.message) {
+        errorMessage = error.message;
+      }
+      
+      toast({
+        title: "❌ Error Starting Trial",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    },
+    retry: (failureCount, error) => {
+      // Retry up to 2 times for network errors
+      if (failureCount < 2 && (error?.code === 'NETWORK_ERROR' || error?.message?.includes('network'))) {
+        return true;
+      }
+      return false;
+    },
+    retryDelay: attemptIndex => Math.min(1000 * 2 ** attemptIndex, 30000),
+  });
 
   const handleStartTrial = async () => {
     try {
-      // This would typically be handled by the onboarding flow
-      console.log('Starting trial...');
+      console.log('Starting trial for user:', userId);
+      if (!userId) {
+        console.error('User ID not available');
+        toast({
+          title: "Authentication Error",
+          description: "User not authenticated. Please try signing out and back in.",
+          variant: "destructive",
+        });
+        return;
+      }
+      console.log('Calling createSubscription with userId:', userId);
+      await createSubscriptionMutation.mutateAsync({ userId: userId! });
     } catch (error) {
-      console.error('Error starting trial:', error);
+      console.error('Error in handleStartTrial:', error);
+      // Error is already handled in the mutation's onError
     }
   };
 
@@ -121,8 +200,12 @@ function SubscriptionRequired({ access, subscription }: { access: any; subscript
                   </div>
                   <p className="text-sm text-blue-800">30 days free, then ₹1,200/month</p>
                 </div>
-                <Button onClick={handleStartTrial} className="w-full">
-                  Start Free Trial
+                <Button 
+                  onClick={handleStartTrial} 
+                  className="w-full"
+                  disabled={createSubscriptionMutation.isPending}
+                >
+                  {createSubscriptionMutation.isPending ? 'Starting Trial...' : 'Start Free Trial'}
                 </Button>
               </div>
             ) : subscription.isTrialActive ? (
